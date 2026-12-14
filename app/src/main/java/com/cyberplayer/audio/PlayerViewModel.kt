@@ -33,6 +33,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var favorites by mutableStateOf<Set<String>>(emptySet()); private set
     var scanning by mutableStateOf(false); private set
     var hasAudioPermission by mutableStateOf(false)
+    var permissionChecked by mutableStateOf(false)
+    var reduceMotion by mutableStateOf(Prefs.reduceMotion(app))
+        private set
+    fun setReduce(v: Boolean) { reduceMotion = v; Prefs.setReduceMotion(getApplication(), v) }
     var message by mutableStateOf<String?>(null)
 
     val allTracks: List<Track>

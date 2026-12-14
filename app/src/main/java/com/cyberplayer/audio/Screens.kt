@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,10 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -26,27 +25,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,26 +41,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val dim = TextStyle(color = Cy.Dim, fontFamily = Mono, fontSize = 13.sp)
-
-// ---------------------------------------------------------------- shared pieces
+private val dim = TextStyle(color = Dk.Dim, fontFamily = Mono, fontSize = 13.sp)
 
 @Composable
-fun ScreenHeader(title: String, subtitle: String? = null, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            NeonText(title, Cy.Text, 20.sp, weight = androidx.compose.ui.text.font.FontWeight.Black, glow = false, letterSpacing = 1.sp)
-            if (subtitle != null) Text(subtitle, style = dim)
-        }
-        actions()
-    }
-}
+private fun menuItemStyle(selected: Boolean = false) = TextStyle(color = if (selected) accent else Dk.Text, fontFamily = Mono, fontSize = 14.sp)
 
 @Composable
 fun TrackRow(
@@ -92,25 +64,25 @@ fun TrackRow(
     var menu by remember { mutableStateOf(false) }
     val fav = track.uri in vm.favorites
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .background(if (isCurrent) accent.copy(alpha = 0.06f) else Color.Transparent)
+            .let { if (isCurrent) it.leftEdgeCompat(accent) else it }
+            .padding(start = 16.dp, end = 0.dp, top = 8.dp, bottom = 8.dp)
             .bottomHairline(startInset = 60.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ArtImage(track, 48.dp, accent = if (isCurrent) Cy.Green else Cy.Cyan, bordered = isCurrent)
+        ArtImage(track, 46.dp, edge = if (isCurrent) accent else Dk.Cyan, bordered = isCurrent)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = if (isCurrent) Cy.Green else Cy.Text, fontFamily = Mono, fontSize = 16.sp)
-            )
-            Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = dim)
+            DkText(track.title, if (isCurrent) accent else Dk.Text, 16.sp)
+            DkText(track.artist, Dk.Dim, 12.sp)
         }
-        if (fav) Icon(Icons.Default.Star, null, tint = Cy.Orange, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(6.dp))
-        if (isCurrent) PlayingIndicator(Cy.Green, vm.isPlaying) else Text(formatTime(track.durationMs), style = dim)
+        if (fav) DkText("★", accent, 14.sp)
+        Spacer(Modifier.width(8.dp))
+        if (isCurrent) PlayingIndicator(accent, vm.isPlaying) else DkText(formatTime(track.durationMs), Dk.Dim, 12.sp)
         Box {
-            IconBtn(Icons.Default.MoreVert, Cy.Dim) { menu = true }
-            DropdownMenu(menu, { menu = false }, containerColor = Cy.Panel2) {
+            Box(Modifier.width(44.dp).height(44.dp).clickable { menu = true }, contentAlignment = Alignment.Center) { DkText("⋮", Dk.Dim, 20.sp) }
+            DropdownMenu(menu, { menu = false }, containerColor = Dk.PanelRaised) {
                 val items = listOf<Pair<String, () -> Unit>>(
                     "Als Nächstes spielen" to { vm.playNext(track) },
                     "Zur Warteschlange" to { vm.enqueue(track) },
@@ -118,24 +90,23 @@ fun TrackRow(
                     (if (fav) "Favorit entfernen" else "Als Favorit markieren") to { vm.toggleFavorite(track.uri) },
                 ) + extraMenu
                 items.forEach { (label, action) ->
-                    DropdownMenuItem(
-                        text = { Text(label, style = TextStyle(color = Cy.Text, fontFamily = Mono, fontSize = 14.sp)) },
-                        onClick = { menu = false; action() }
-                    )
+                    DropdownMenuItem(text = { Text(label, style = menuItemStyle()) }, onClick = { menu = false; action() })
                 }
             }
         }
     }
 }
 
-/** Hero header + track list used for artists, albums and playlists. */
+private fun Modifier.leftEdgeCompat(c: Color) = this.leftEdge(c, 3.dp)
+
+/** Hero card + track list used for artists, albums and playlists. */
 @Composable
 fun TrackCollection(
     vm: PlayerViewModel,
     title: String,
     subtitle: String,
     tracks: List<Track>,
-    accent: Color,
+    edge: Color,
     onBack: () -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     headerActions: @Composable () -> Unit = {},
@@ -144,32 +115,48 @@ fun TrackCollection(
 ) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(Icons.AutoMirrored.Filled.ArrowBack, Cy.Cyan, onClick = onBack)
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DkButton("ZURÜCK", onClick = onBack)
             Spacer(Modifier.weight(1f))
             headerActions()
         }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Mosaic(tracks, 108.dp, accent)
-            Spacer(Modifier.width(16.dp))
-            Column {
-                NeonText(title.uppercase(), accent, 17.sp, maxLines = 2)
-                Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = dim)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton("PLAY", icon = Icons.Default.PlayArrow, color = accent, filled = true) { vm.play(tracks, 0) }
-                    PillButton("MIX", icon = Icons.Default.Shuffle, color = Cy.Magenta) { vm.playShuffled(tracks) }
+        DkCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), edge) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Mosaic(tracks, 96.dp, edge)
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Heading(title, Dk.Text, 17.sp, maxLines = 2)
+                    DkText(subtitle, Dk.Dim, 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DkButton("PLAY", kind = Kind.Main) { vm.play(tracks, 0) }
+                        DkButton("MIX") { vm.playShuffled(tracks) }
+                    }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
-        if (tracks.isEmpty()) Text(emptyText, Modifier.padding(16.dp), style = dim)
+        if (tracks.isEmpty()) DkText(emptyText, Dk.Dim, 13.sp, modifier = Modifier.padding(16.dp), maxLines = 3)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
-            itemsIndexed(tracks, key = { i, t -> "$i-${t.uri}" }) { i, t ->
-                TrackRow(vm, t, { vm.play(tracks, i) }, onAddToPlaylist, menuFor(t))
-            }
+            itemsIndexed(tracks, key = { i, t -> "$i-${t.uri}" }) { i, t -> TrackRow(vm, t, { vm.play(tracks, i) }, onAddToPlaylist, menuFor(t)) }
         }
+    }
+}
+
+@Composable
+private fun Tabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        options.forEachIndexed { i, l ->
+            if (i == selected) SlantBlock(l) else Box(Modifier.clickable { onSelect(i) }.padding(vertical = 3.dp)) { Label(l, Dk.Dim, 12.sp) }
+        }
+    }
+}
+
+@Composable
+private fun TitleRow(title: String, actions: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { ColTitle(title) }
+        actions()
     }
 }
 
@@ -204,14 +191,13 @@ fun LibraryScreen(vm: PlayerViewModel, onAddToPlaylist: (Track) -> Unit, request
     val artists = remember(filtered) { filtered.groupBy { it.artist }.toSortedMap(String.CASE_INSENSITIVE_ORDER) }
     val albums = remember(filtered) { filtered.groupBy { it.album.ifBlank { unknownAlbum } }.toSortedMap(String.CASE_INSENSITIVE_ORDER) }
 
-    // ---- detail views
     val d = detail
     if (d != null) {
         val (kind, name) = d.split(":", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
         val list = (if (kind == "artist") all.filter { it.artist == name } else all.filter { it.album.ifBlank { unknownAlbum } == name })
-            .let { l -> if (kind == "album") l.sortedBy { it.title.lowercase() } else l.sortedBy { it.album.lowercase() + it.title.lowercase() } }
+            .sortedBy { it.album.lowercase() + it.title.lowercase() }
         TrackCollection(
-            vm, name, "${list.size} Titel · ${formatTime(list.sumOf { it.durationMs })}", list, Cy.Cyan,
+            vm, name, "${list.size} Titel · ${formatTime(list.sumOf { it.durationMs })}", list, Dk.Cyan,
             onBack = { detail = null }, onAddToPlaylist = onAddToPlaylist,
             menuFor = { t -> if (vm.isImported(t.uri)) listOf("Aus Bibliothek entfernen" to { vm.removeImported(t.uri) }) else emptyList() }
         )
@@ -219,76 +205,61 @@ fun LibraryScreen(vm: PlayerViewModel, onAddToPlaylist: (Track) -> Unit, request
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("BIBLIOTHEK", "${all.size} Titel" + if (vm.scanning) " · scanne…" else "") {
-            IconBtn(if (searching) Icons.Default.Close else Icons.Default.Search, Cy.Cyan) { searching = !searching; if (!searching) query = "" }
-            Box {
-                IconBtn(Icons.AutoMirrored.Filled.Sort, Cy.Cyan) { sortMenu = true }
-                DropdownMenu(sortMenu, { sortMenu = false }, containerColor = Cy.Panel2) {
+        TitleRow("BIBLIOTHEK · ${all.size} TITEL" + if (vm.scanning) " · SCAN…" else "")
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DkButton(if (searching) "SUCHE ✕" else "SUCHE", Modifier.weight(1f)) { searching = !searching; if (!searching) query = "" }
+            Box(Modifier.weight(1f)) {
+                DkButton("SORT", Modifier.fillMaxWidth()) { sortMenu = true }
+                DropdownMenu(sortMenu, { sortMenu = false }, containerColor = Dk.PanelRaised) {
                     listOf("Titel A–Z", "Künstler A–Z", "Längste zuerst").forEachIndexed { i, l ->
-                        DropdownMenuItem(
-                            text = { Text((if (sort == i) "● " else "○ ") + l, style = TextStyle(color = if (sort == i) Cy.Cyan else Cy.Text, fontFamily = Mono, fontSize = 14.sp)) },
-                            onClick = { sort = i; sortMenu = false }
-                        )
+                        DropdownMenuItem(text = { Text((if (sort == i) "▪ " else "  ") + l, style = menuItemStyle(sort == i)) }, onClick = { sort = i; sortMenu = false })
                     }
                 }
             }
-            Box {
-                IconBtn(Icons.Default.Add, Cy.Green) { addMenu = true }
-                DropdownMenu(addMenu, { addMenu = false }, containerColor = Cy.Panel2) {
-                    val entries = listOf<Triple<String, ImageVector, () -> Unit>>(
-                        Triple("Dateien hinzufügen", Icons.Default.FileOpen) { pickFiles.launch(arrayOf("audio/*", "application/ogg")) },
-                        Triple("Ordner hinzufügen", Icons.Default.CreateNewFolder) { pickFolder.launch(null) },
-                        Triple("Gerät neu scannen", Icons.Default.Refresh) { if (vm.hasAudioPermission) vm.scan() else requestPermission() },
-                    )
-                    entries.forEach { (l, ic, act) ->
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(ic, null, tint = Cy.Cyan) },
-                            text = { Text(l, style = TextStyle(color = Cy.Text, fontFamily = Mono, fontSize = 14.sp)) },
-                            onClick = { addMenu = false; act() }
-                        )
-                    }
+            Box(Modifier.weight(1f)) {
+                DkButton("+ IMPORT", Modifier.fillMaxWidth(), Kind.Main) { addMenu = true }
+                DropdownMenu(addMenu, { addMenu = false }, containerColor = Dk.PanelRaised) {
+                    listOf<Pair<String, () -> Unit>>(
+                        "Dateien hinzufügen" to { pickFiles.launch(arrayOf("audio/*", "application/ogg")) },
+                        "Ordner hinzufügen" to { pickFolder.launch(null) },
+                        "Gerät neu scannen" to { if (vm.hasAudioPermission) vm.scan() else requestPermission() },
+                    ).forEach { (l, act) -> DropdownMenuItem(text = { Text(l, style = menuItemStyle()) }, onClick = { addMenu = false; act() }) }
                 }
             }
         }
-        if (searching) SearchField(query, { query = it }, "Titel, Künstler, Album", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        Segmented(listOf("TITEL", "KÜNSTLER", "ALBEN"), section) { section = it }
+        if (searching) DkInput(query, { query = it }, "// Titel, Künstler, Album", Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth())
+        Tabs(listOf("TITEL", "KÜNSTLER", "ALBEN"), section) { section = it }
 
-        if (!vm.hasAudioPermission && all.isEmpty()) {
-            CyberCard(Modifier.fillMaxWidth().padding(16.dp), Cy.Orange) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NeonText("KEIN ZUGRIFF AUF MEDIEN", Cy.Orange, 13.sp)
-                    Text("Erteile den Zugriff, damit Musik auf dem Gerät gefunden wird – oder füge Dateien/Ordner über + hinzu.", style = TextStyle(color = Cy.Text, fontFamily = Mono, fontSize = 14.sp))
-                    PillButton("ZUGRIFF ERTEILEN", color = Cy.Orange, filled = true, onClick = requestPermission)
+        if (!vm.hasAudioPermission && all.isEmpty() && vm.permissionChecked) {
+            DkCard(Modifier.fillMaxWidth().padding(16.dp), Dk.Red) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Heading("KEIN ZUGRIFF AUF MEDIEN", Dk.Red, 14.sp)
+                    DkText("Erteile den Zugriff, damit Musik auf dem Gerät gefunden wird – oder füge Dateien/Ordner über + IMPORT hinzu.", Dk.Text, 14.sp, maxLines = 5)
+                    DkButton("ZUGRIFF ERTEILEN", kind = Kind.Warn, onClick = requestPermission)
                 }
             }
         } else if (filtered.isEmpty() && !vm.scanning) {
-            Text(if (query.isNotBlank()) "Keine Treffer für „$query“" else "Keine Titel gefunden. Über + Dateien oder Ordner hinzufügen.", Modifier.padding(16.dp), style = dim)
+            DkText(if (query.isNotBlank()) "Keine Treffer für „$query“" else "Keine Titel gefunden. Über + IMPORT Dateien oder Ordner hinzufügen.", Dk.Dim, 13.sp, modifier = Modifier.padding(16.dp), maxLines = 3)
         }
 
         when (section) {
             0 -> LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
                 if (filtered.isNotEmpty()) item {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton("ALLE SPIELEN", icon = Icons.Default.PlayArrow, color = Cy.Green, filled = true) { vm.play(filtered, 0) }
-                        PillButton("MIX", icon = Icons.Default.Shuffle, color = Cy.Magenta) { vm.playShuffled(filtered) }
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DkButton("ALLE SPIELEN", kind = Kind.Ok) { vm.play(filtered, 0) }
+                        DkButton("MIX") { vm.playShuffled(filtered) }
                     }
                 }
                 itemsIndexed(filtered, key = { _, t -> t.uri }) { i, t ->
-                    TrackRow(
-                        vm, t, { vm.play(filtered, i) }, onAddToPlaylist,
-                        if (vm.isImported(t.uri)) listOf("Aus Bibliothek entfernen" to { vm.removeImported(t.uri) }) else emptyList()
-                    )
+                    TrackRow(vm, t, { vm.play(filtered, i) }, onAddToPlaylist,
+                        if (vm.isImported(t.uri)) listOf("Aus Bibliothek entfernen" to { vm.removeImported(t.uri) }) else emptyList())
                 }
             }
             1 -> LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
-                artists.entries.forEach { (name, tracks) ->
-                    item(key = "a-$name") { GroupRow(name, "${tracks.size} Titel", tracks) { detail = "artist:$name" } }
-                }
+                artists.entries.forEach { (name, tracks) -> item(key = "a-$name") { GroupRow(name, "${tracks.size} Titel", tracks) { detail = "artist:$name" } } }
             }
             else -> LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
-                albums.entries.forEach { (name, tracks) ->
-                    item(key = "b-$name") { GroupRow(name, "${tracks.first().artist} · ${tracks.size} Titel", tracks) { detail = "album:$name" } }
-                }
+                albums.entries.forEach { (name, tracks) -> item(key = "b-$name") { GroupRow(name, "${tracks.first().artist} · ${tracks.size} Titel", tracks) { detail = "album:$name" } } }
             }
         }
     }
@@ -300,13 +271,13 @@ private fun GroupRow(name: String, info: String, tracks: List<Track>, onClick: (
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp).bottomHairline(startInset = 60.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ArtImage(tracks.firstOrNull(), 48.dp, bordered = false)
+        ArtImage(tracks.firstOrNull(), 46.dp, bordered = false)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Cy.Text, fontFamily = Mono, fontSize = 16.sp))
-            Text(info, maxLines = 1, overflow = TextOverflow.Ellipsis, style = dim)
+            DkText(name, Dk.Text, 16.sp)
+            DkText(info, Dk.Dim, 12.sp)
         }
-        NeonText("›", Cy.Dim, 20.sp, Mono, glow = false)
+        DkText("›", Dk.Cyan, 22.sp)
     }
 }
 
@@ -331,11 +302,11 @@ fun PlaylistsScreen(vm: PlayerViewModel, onAddToPlaylist: (Track) -> Unit) {
         }
         TrackCollection(
             vm, name, "${tracks.size} Titel · ${formatTime(tracks.sumOf { it.durationMs })}", tracks,
-            if (isFav) Cy.Orange else Cy.Cyan, { openId = null }, onAddToPlaylist,
+            if (isFav) accent else Dk.Cyan, { openId = null }, onAddToPlaylist,
             headerActions = {
                 if (!isFav) {
-                    IconBtn(Icons.Default.Edit, Cy.Dim) { rename = true }
-                    IconBtn(Icons.Default.Close, Cy.Red) { delete = true }
+                    DkButton("UMBENENNEN") { rename = true }
+                    DkButton("LÖSCHEN", kind = Kind.Warn) { delete = true }
                 }
             },
             menuFor = { t ->
@@ -351,24 +322,21 @@ fun PlaylistsScreen(vm: PlayerViewModel, onAddToPlaylist: (Track) -> Unit) {
     if (creating) NameDialog("NEUE PLAYLIST", "", { creating = false }) { vm.createPlaylist(it); creating = false }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("PLAYLISTS", "${vm.playlists.size + 1} Sammlungen") {
-            IconBtn(Icons.Default.Add, Cy.Green) { creating = true }
-        }
-        data class Entry(val id: String, val name: String, val tracks: List<Track>, val accent: Color)
-        val entries = listOf(Entry(FAV_ID, "Favoriten", vm.favoriteTracks(), Cy.Orange)) +
-            vm.playlists.map { Entry(it.id, it.name, it.tracks, Cy.Cyan) }
+        TitleRow("PLAYLISTS · ${vm.playlists.size + 1}") { DkButton("+ NEU", kind = Kind.Main) { creating = true } }
+        data class Entry(val id: String, val name: String, val tracks: List<Track>, val edge: Color)
+        val entries = listOf(Entry(FAV_ID, "Favoriten", vm.favoriteTracks(), accent)) + vm.playlists.map { Entry(it.id, it.name, it.tracks, Dk.Cyan) }
         LazyVerticalGrid(
             GridCells.Fixed(2), Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(entries, key = { it.id }) { e ->
-                CyberCard(Modifier.fillMaxWidth(), e.accent, { openId = e.id }) {
+                DkCard(Modifier.fillMaxWidth(), e.edge, { openId = e.id }) {
                     Column(Modifier.padding(10.dp)) {
-                        BoxWithSquare { Mosaic(e.tracks, it, e.accent) }
+                        BoxWithConstraints(Modifier.fillMaxWidth()) { Mosaic(e.tracks, maxWidth, e.edge) }
                         Spacer(Modifier.height(8.dp))
-                        NeonText(e.name.uppercase(), e.accent, 12.sp, glow = false)
-                        Text("${e.tracks.size} Titel", style = dim)
+                        Heading(e.name, Dk.Text, 14.sp)
+                        DkText("${e.tracks.size} Titel", Dk.Dim, 12.sp)
                     }
                 }
             }
@@ -376,46 +344,37 @@ fun PlaylistsScreen(vm: PlayerViewModel, onAddToPlaylist: (Track) -> Unit) {
     }
 }
 
-@Composable
-private fun BoxWithSquare(content: @Composable (androidx.compose.ui.unit.Dp) -> Unit) {
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) { content(maxWidth) }
-}
-
 // ---------------------------------------------------------------- queue
 
 @Composable
 fun QueueScreen(vm: PlayerViewModel) {
     var confirm by remember { mutableStateOf(false) }
-    if (confirm) ConfirmDialog("QUEUE LEEREN", "Wiedergabe stoppen und Warteschlange löschen?", { confirm = false }) {
-        confirm = false; vm.clearQueue()
-    }
-    val state: LazyListState = rememberLazyListState()
+    if (confirm) ConfirmDialog("QUEUE LEEREN", "Wiedergabe stoppen und Warteschlange löschen?", { confirm = false }) { confirm = false; vm.clearQueue() }
+    val state = rememberLazyListState()
     LaunchedEffect(vm.currentIndex, vm.queue.size) { if (vm.currentIndex in vm.queue.indices) state.animateScrollToItem(vm.currentIndex) }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("WARTESCHLANGE", "${vm.queue.size} Titel") {
-            if (vm.queue.isNotEmpty()) IconBtn(Icons.Default.Close, Cy.Red) { confirm = true }
-        }
-        if (vm.queue.isEmpty()) Text("Nichts in der Warteschlange. Tippe in der Bibliothek auf einen Titel.", Modifier.padding(16.dp), style = dim)
-        LazyColumn(Modifier.weight(1f), state = state, contentPadding = PaddingValues(bottom = 12.dp)) {
+        TitleRow("WARTESCHLANGE · ${vm.queue.size}") { if (vm.queue.isNotEmpty()) DkButton("LEEREN", kind = Kind.Warn) { confirm = true } }
+        if (vm.queue.isEmpty()) DkText("Nichts in der Warteschlange. Tippe in der Bibliothek auf einen Titel.", Dk.Dim, 13.sp, modifier = Modifier.padding(16.dp), maxLines = 3)
+        LazyColumn(Modifier.weight(1f), state = state, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
             itemsIndexed(vm.queue, key = { i, t -> "$i-${t.uri}" }) { i, t ->
                 val cur = i == vm.currentIndex
                 val past = i < vm.currentIndex
                 Row(
-                    Modifier.fillMaxWidth().background(if (cur) Cy.Green.copy(alpha = 0.07f) else Color.Transparent)
-                        .clickable { vm.seekToIndex(i) }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                    Modifier.fillMaxWidth().background(if (cur) accent.copy(alpha = 0.06f) else Color.Transparent)
+                        .let { if (cur) it.leftEdge(accent, 3.dp) else it }
+                        .clickable { vm.seekToIndex(i) }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
                         .bottomHairline(startInset = 60.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ArtImage(t, 44.dp, accent = Cy.Green, bordered = cur)
+                    DkText("%02d".format(i + 1), if (cur) accent else Dk.Dim, 12.sp, Orbitron, modifier = Modifier.width(26.dp))
+                    ArtImage(t, 42.dp, edge = accent, bordered = cur)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(color = if (cur) Cy.Green else if (past) Cy.Dim else Cy.Text, fontFamily = Mono, fontSize = 16.sp))
-                        Text(if (cur) "LÄUFT JETZT" else t.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(color = if (cur) Cy.Green else Cy.Dim, fontFamily = Mono, fontSize = 13.sp))
+                        DkText(t.title, if (cur) accent else if (past) Dk.Dim else Dk.Text, 16.sp)
+                        if (cur) DkChip("LÄUFT JETZT", true, Dk.Green) else DkText(t.artist, Dk.Dim, 12.sp)
                     }
-                    if (cur) PlayingIndicator(Cy.Green, vm.isPlaying)
-                    IconBtn(Icons.Default.Close, Cy.Dim) { vm.removeFromQueue(i) }
+                    if (cur) PlayingIndicator(accent, vm.isPlaying)
+                    Box(Modifier.width(44.dp).height(44.dp).clickable { vm.removeFromQueue(i) }, contentAlignment = Alignment.Center) { DkText("✕", Dk.Dim, 15.sp) }
                 }
             }
         }
@@ -427,33 +386,40 @@ fun QueueScreen(vm: PlayerViewModel) {
 @Composable
 fun SettingsScreen(vm: PlayerViewModel, requestMic: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("SYSTEM", "Klang & Analyse")
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        TitleRow("SYSTEM")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             EqualizerCard()
-            CyberCard(Modifier.fillMaxWidth(), Cy.Green) {
+            DkCard(Modifier.fillMaxWidth(), Dk.Cyan) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NeonText("SPEKTRUM-ANALYSE", Cy.Green, 13.sp)
+                    Heading("SPEKTRUM-ANALYSE", Dk.Cyan, 14.sp)
                     val live = SpectrumEngine.sourceName == "LIVE"
-                    Text(
-                        if (live) "LIVE: Messung direkt am Audio-Ausgang (FFT, 48 Bänder, 40 Hz – 16 kHz)."
-                        else "PCM: FFT über den dekodierten Audiostrom (48 Bänder, 40 Hz – 16 kHz), ca. 170 ms Vorlauf ausgeglichen.",
-                        style = TextStyle(color = Cy.Text, fontFamily = Mono, fontSize = 14.sp)
+                    DkChip(if (live) "LIVE" else "PCM", true, if (live) Dk.Green else accent)
+                    DkText(
+                        if (live) "Messung direkt am Audio-Ausgang. FFT, 48 Bänder, 40 Hz – 16 kHz."
+                        else "FFT über den dekodierten Audiostrom, 48 Bänder, 40 Hz – 16 kHz. Ca. 170 ms Vorlauf ausgeglichen.",
+                        Dk.Text, 13.sp, maxLines = 4
                     )
                     if (!SpectrumEngine.micGranted) {
-                        Text("Für den LIVE-Modus verlangt Android die Mikrofon-Berechtigung. Es wird nichts aufgenommen.", style = dim)
-                        PillButton("LIVE-MODUS AKTIVIEREN", color = Cy.Green, filled = true, onClick = requestMic)
+                        DkText("LIVE-Modus: Android verlangt dafür die Mikrofon-Berechtigung. Es wird nichts aufgenommen.", Dk.Dim, 12.sp, maxLines = 4)
+                        DkButton("LIVE AKTIVIEREN", kind = Kind.Ok, onClick = requestMic)
                     }
                 }
             }
-            CyberCard(Modifier.fillMaxWidth(), Cy.Cyan) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    NeonText("INFO", Cy.Cyan, 13.sp)
-                    Text("Titel: ${vm.allTracks.size} (importiert: ${vm.importedTracks.size})", style = dim)
-                    Text("Playlists: ${vm.playlists.size} · Favoriten: ${vm.favorites.size}", style = dim)
-                    Text("CYBER//PLAYER v1.0", style = dim)
+            DkCard(Modifier.fillMaxWidth(), accent) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Heading("WENIGER EFFEKTE", Dk.Text, 14.sp)
+                        DkText("Schaltet Scanlines, Logo-Flackern und Animationen ab.", Dk.Dim, 12.sp, maxLines = 3)
+                    }
+                    DkChip(if (vm.reduceMotion) "AN" else "AUS", vm.reduceMotion, Dk.Green) { vm.setReduce(!vm.reduceMotion) }
+                }
+            }
+            DkCard(Modifier.fillMaxWidth(), Dk.Dim) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Heading("INFO", Dk.Dim, 14.sp)
+                    DkText("Titel: ${vm.allTracks.size} (importiert: ${vm.importedTracks.size})", Dk.Dim, 13.sp)
+                    DkText("Playlists: ${vm.playlists.size} · Favoriten: ${vm.favorites.size}", Dk.Dim, 13.sp)
+                    DkText("CYBER//PLAYER v1.0 · Design: DEUKRO Cyber", Dk.Dim, 13.sp)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -463,28 +429,22 @@ fun SettingsScreen(vm: PlayerViewModel, requestMic: () -> Unit) {
 
 @Composable
 private fun EqualizerCard() {
-    CyberCard(Modifier.fillMaxWidth(), Cy.Orange) {
+    DkCard(Modifier.fillMaxWidth(), accent) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                NeonText("EQUALIZER", Cy.Orange, 13.sp, modifier = Modifier.weight(1f))
-                Switch(
-                    EqController.enabled, { EqController.enable(it) }, enabled = EqController.available,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Cy.Orange, checkedThumbColor = Cy.Bg, uncheckedTrackColor = Cy.Panel2)
-                )
+                Box(Modifier.weight(1f)) { Heading("EQUALIZER", accent, 14.sp) }
+                if (EqController.available) DkChip(if (EqController.enabled) "AN" else "AUS", EqController.enabled, Dk.Green) { EqController.enable(!EqController.enabled) }
             }
             if (!EqController.available) {
-                Text("Wird aktiv, sobald ein Titel abgespielt wird.", style = dim)
+                DkText("Wird aktiv, sobald ein Titel abgespielt wird.", Dk.Dim, 13.sp, maxLines = 2)
             } else {
-                val colors = SliderDefaults.colors(thumbColor = Cy.Orange, activeTrackColor = Cy.Orange, inactiveTrackColor = Cy.Panel2)
+                val colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Dk.PanelRaised)
                 EqController.levels.forEachIndexed { i, lvl ->
                     val hz = EqController.freqsHz[i]
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (hz >= 1000) "${hz / 1000}kHz" else "${hz}Hz", Modifier.width(56.dp), style = dim)
-                        Slider(
-                            lvl.toFloat(), { EqController.setBand(i, it.toInt()) },
-                            valueRange = EqController.minLevel.toFloat()..EqController.maxLevel.toFloat(),
-                            colors = colors, modifier = Modifier.weight(1f)
-                        )
+                        Slider(lvl.toFloat(), { EqController.setBand(i, it.toInt()) },
+                            valueRange = EqController.minLevel.toFloat()..EqController.maxLevel.toFloat(), colors = colors, modifier = Modifier.weight(1f))
                         Text("${lvl / 100}dB", Modifier.width(44.dp), style = dim)
                     }
                 }
@@ -493,7 +453,7 @@ private fun EqualizerCard() {
                     Slider(EqController.bassStrength.toFloat(), { EqController.setBass(it.toInt()) }, valueRange = 0f..1000f, colors = colors, modifier = Modifier.weight(1f))
                     Text("${EqController.bassStrength / 10}%", Modifier.width(44.dp), style = dim)
                 }
-                PillButton("ZURÜCKSETZEN", Modifier.fillMaxWidth(), color = Cy.Orange) { EqController.reset() }
+                DkButton("ZURÜCKSETZEN", Modifier.fillMaxWidth()) { EqController.reset() }
             }
         }
     }
