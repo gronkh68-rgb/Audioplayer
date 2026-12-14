@@ -15,4 +15,4 @@ MP3-/Audio-Player für Android (Kotlin, Jetpack Compose, Media3) im Cyberpunk-De
 ./gradlew assembleDebug      # app/build/outputs/apk/debug/app-debug.apk
 ```
 Benötigt JDK 17+ und Android SDK (Platform 35, Build-Tools 35.0.0); Pfad in `local.properties` (`sdk.dir=...`).
-Fertige APK: `dist/CyberPlayer.apk` (Debug-signiert).
+Fertige APK: `dist/CyberPlayer-release.apk` (Release-signiert). Keystore + `keystore.properties` liegen bewusst nicht im Repo (`./gradlew assembleRelease` liest `keystore.properties` mit storeFile/storePassword/keyAlias/keyPassword).
