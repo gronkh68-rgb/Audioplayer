@@ -1,3 +1,5 @@
+@file:OptIn(UnstableApi::class)
+
 package com.cyberplayer.audio
 
 import android.content.Context
@@ -11,7 +13,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -20,7 +26,16 @@ class PlayerService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(PcmTapProcessor()))
+                .build()
+        }
+        val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -33,9 +48,11 @@ class PlayerService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 EqController.attach(applicationContext, audioSessionId)
+                SpectrumEngine.attach(applicationContext, audioSessionId)
             }
         })
         EqController.attach(applicationContext, player.audioSessionId)
+        SpectrumEngine.attach(applicationContext, player.audioSessionId)
         session = MediaSession.Builder(this, player).build()
     }
 
@@ -53,6 +70,7 @@ class PlayerService : MediaSessionService() {
         }
         session = null
         EqController.release()
+        SpectrumEngine.release()
         super.onDestroy()
     }
 }

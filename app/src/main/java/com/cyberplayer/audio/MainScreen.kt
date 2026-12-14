@@ -1,6 +1,7 @@
 package com.cyberplayer.audio
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,9 +10,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,9 +26,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -33,17 +43,19 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,13 +67,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-private enum class Tab(val label: String) { LIB("BIBLIOTHEK"), PL("PLAYLISTS"), Q("QUEUE"), SYS("SYSTEM") }
+private enum class Tab(val label: String, val icon: ImageVector) {
+    LIB("BIBLIOTHEK", Icons.Default.LibraryMusic),
+    PL("PLAYLISTS", Icons.Default.PlaylistPlay),
+    Q("QUEUE", Icons.AutoMirrored.Filled.QueueMusic),
+    SYS("SYSTEM", Icons.Default.Tune),
+}
 
 @Composable
 fun MainScreen(vm: PlayerViewModel) {
@@ -71,8 +92,8 @@ fun MainScreen(vm: PlayerViewModel) {
     var addTarget by remember { mutableStateOf<Track?>(null) }
 
     val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        val ok = res[audioPerm] == true || ContextCompat.checkSelfPermission(ctx, audioPerm) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val ok = ContextCompat.checkSelfPermission(ctx, audioPerm) == PackageManager.PERMISSION_GRANTED
         vm.hasAudioPermission = ok
         if (ok) vm.scan()
     }
@@ -83,9 +104,15 @@ fun MainScreen(vm: PlayerViewModel) {
         }.toTypedArray()
         permLauncher.launch(perms)
     }
-    LaunchedEffect(Unit) { requestPerm() }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        SpectrumEngine.refreshPermission(ctx.applicationContext)
+    }
+    val requestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+    LaunchedEffect(Unit) {
+        SpectrumEngine.refreshPermission(ctx.applicationContext)
+        requestPerm()
+    }
 
-    // transient message ("toast") handling
     val msg = vm.message
     LaunchedEffect(msg) { if (msg != null) { delay(2200); if (vm.message == msg) vm.message = null } }
 
@@ -93,48 +120,30 @@ fun MainScreen(vm: PlayerViewModel) {
 
     CyberBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Header(vm)
             Box(Modifier.weight(1f)) {
                 when (tab) {
                     Tab.LIB -> LibraryScreen(vm, { addTarget = it }, requestPerm)
                     Tab.PL -> PlaylistsScreen(vm) { addTarget = it }
                     Tab.Q -> QueueScreen(vm)
-                    Tab.SYS -> SystemScreen(vm)
+                    Tab.SYS -> SettingsScreen(vm, requestMic)
                 }
                 if (msg != null) {
-                    Box(Modifier.align(Alignment.BottomCenter).padding(12.dp)) {
-                        CyberCard(accent = Cy.Green) {
-                            Text("> $msg", Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = TextStyle(color = Cy.Green, fontFamily = Mono, fontSize = 13.sp))
-                        }
+                    Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).background(Cy.Panel2, CutSmall)
+                        .border(1.dp, Cy.Green.copy(alpha = 0.6f), CutSmall)) {
+                        Text(msg, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = TextStyle(color = Cy.Green, fontFamily = Mono, fontSize = 14.sp))
                     }
                 }
             }
             if (vm.current != null) MiniPlayer(vm) { showNow = true }
             BottomNav(tab) { tab = it }
         }
-        AnimatedVisibility(
-            showNow && vm.current != null,
-            enter = slideInVertically { it }, exit = slideOutVertically { it }
-        ) {
+        AnimatedVisibility(showNow && vm.current != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             BackHandler { showNow = false }
-            NowPlayingScreen(vm, onClose = { showNow = false }, onAdd = { addTarget = it }, onQueue = { showNow = false; tab = Tab.Q })
+            NowPlayingScreen(
+                vm, onClose = { showNow = false }, onAdd = { addTarget = it },
+                onQueue = { showNow = false; tab = Tab.Q }, requestMic = requestMic
+            )
         }
-    }
-}
-
-@Composable
-private fun Header(vm: PlayerViewModel) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        NeonText("CYBER", Cy.Cyan, 20.sp, weight = androidx.compose.ui.text.font.FontWeight.Black)
-        NeonText("//", Cy.Magenta, 20.sp, weight = androidx.compose.ui.text.font.FontWeight.Black)
-        NeonText("PLAYER", Cy.Green, 20.sp, weight = androidx.compose.ui.text.font.FontWeight.Black)
-        Spacer(Modifier.weight(1f))
-        val (txt, col) = when {
-            vm.isPlaying -> "● PLAYING" to Cy.Green
-            vm.current != null -> "❚❚ PAUSED" to Cy.Orange
-            else -> "○ IDLE" to Cy.Dim
-        }
-        NeonText(txt, col, 11.sp, Mono, glow = vm.isPlaying)
     }
 }
 
@@ -142,20 +151,18 @@ private fun Header(vm: PlayerViewModel) {
 private fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Cy.Panel).drawBehind {
-            drawRect(Cy.Cyan.copy(alpha = 0.35f), size = Size(size.width, 1.dp.toPx()))
+            drawRect(Cy.Cyan.copy(alpha = 0.25f), size = Size(size.width, 1.dp.toPx()))
         }.navigationBarsPadding()
     ) {
         Tab.entries.forEach { t ->
             val sel = t == tab
-            Box(
-                Modifier.weight(1f).clickable { onSelect(t) }.padding(vertical = 14.dp),
-                contentAlignment = Alignment.Center
+            Column(
+                Modifier.weight(1f).clickable { onSelect(t) }.padding(top = 8.dp, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                NeonText(t.label, if (sel) Cy.Cyan else Cy.Dim, 10.sp, glow = sel)
-                if (sel) Box(
-                    Modifier.align(Alignment.TopCenter).width(28.dp).height(2.dp).background(Cy.Cyan)
-                        .padding(0.dp)
-                )
+                Icon(t.icon, null, tint = if (sel) Cy.Cyan else Cy.Dim, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.height(2.dp))
+                NeonText(t.label, if (sel) Cy.Cyan else Cy.Dim, 9.sp, glow = sel, letterSpacing = 0.8.sp)
             }
         }
     }
@@ -165,59 +172,107 @@ private fun BottomNav(tab: Tab, onSelect: (Tab) -> Unit) {
 private fun MiniPlayer(vm: PlayerViewModel, onOpen: () -> Unit) {
     val t = vm.current ?: return
     val progress = if (vm.durationMs > 0) (vm.positionMs.toFloat() / vm.durationMs).coerceIn(0f, 1f) else 0f
-    CyberCard(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), Cy.Green, onOpen) {
-        Column {
-            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ArtImage(t, 42.dp, accent = Cy.Green)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    NeonText(t.title, Cy.Text, 13.sp, glow = false)
-                    Text(t.artist, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        style = TextStyle(color = Cy.Dim, fontFamily = Mono, fontSize = 12.sp))
-                }
-                IconBtn(Icons.Default.SkipPrevious, Cy.Cyan) { vm.previous() }
-                IconBtn(if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, Cy.Green, 40.dp) { vm.togglePlay() }
-                IconBtn(Icons.Default.SkipNext, Cy.Cyan) { vm.next() }
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
+            .background(Cy.Panel2, CutSmall).border(1.dp, Cy.Green.copy(alpha = 0.35f), CutSmall)
+            .clickable(onClick = onOpen)
+    ) {
+        Row(Modifier.padding(start = 8.dp, end = 2.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ArtImage(t, 42.dp, accent = Cy.Green, corner = 4.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Cy.Text, fontFamily = Mono, fontSize = 15.sp))
+                Text(t.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Cy.Dim, fontFamily = Mono, fontSize = 12.sp))
             }
-            Box(Modifier.fillMaxWidth().height(2.dp).background(Cy.Panel2)) {
-                Box(Modifier.fillMaxWidth(progress).height(2.dp).background(Cy.Green))
-            }
+            IconBtn(Icons.Default.SkipPrevious, Cy.Text) { vm.previous() }
+            IconBtn(if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, Cy.Green, 46.dp) { vm.togglePlay() }
+            IconBtn(Icons.Default.SkipNext, Cy.Text) { vm.next() }
+        }
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Cy.Line)) {
+            Box(Modifier.fillMaxWidth(progress).height(2.dp).background(Cy.Green))
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun IconBtn(icon: ImageVector, tint: Color, size: androidx.compose.ui.unit.Dp = 36.dp, onClick: () -> Unit) {
-    Box(Modifier.size(size).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.7f))
-    }
-}
-
-@Composable
-private fun NowPlayingScreen(vm: PlayerViewModel, onClose: () -> Unit, onAdd: (Track) -> Unit, onQueue: () -> Unit) {
+private fun NowPlayingScreen(vm: PlayerViewModel, onClose: () -> Unit, onAdd: (Track) -> Unit, onQueue: () -> Unit, requestMic: () -> Unit) {
     val t = vm.current ?: return
-    CyberBackground(Modifier.background(Cy.Bg)) {
+    val ctx = LocalContext.current.applicationContext
+    val accent by produceState(Cy.Cyan, t.uri) {
+        value = withContext(Dispatchers.IO) { ArtLoader.load(ctx, t)?.let { dominantColor(it) } } ?: Cy.Cyan
+    }
+    var vizStyle by rememberSaveable { mutableIntStateOf(0) }
+    var sheet by remember { mutableStateOf(false) }
+
+    if (sheet) {
+        ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = Cy.Panel, shape = CutCard) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                SectionLabel("TEMPO", Cy.Green)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s -> Chip("${s}x", vm.speed == s, Cy.Green) { vm.changeSpeed(s) } }
+                }
+                SectionLabel("SLEEP-TIMER", Cy.Magenta)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 15, 30, 45, 60).forEach { m -> Chip(if (m == 0) "AUS" else "$m", false, Cy.Magenta) { vm.setSleepTimer(m) } }
+                }
+                Text(
+                    if (vm.sleepRemainingMs > 0) "Stoppt in ${formatTime(vm.sleepRemainingMs)}" else "Timer inaktiv (Minuten)",
+                    style = TextStyle(color = if (vm.sleepRemainingMs > 0) Cy.Magenta else Cy.Dim, fontFamily = Mono, fontSize = 13.sp)
+                )
+                SectionLabel("AKTIONEN", Cy.Cyan)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("ZU PLAYLIST") { sheet = false; onAdd(t) }
+                    PillButton("QUEUE", color = Cy.Cyan) { sheet = false; onQueue() }
+                }
+            }
+        }
+    }
+
+    CyberBackground(Modifier.background(Cy.Bg), glow = accent) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(Icons.Default.KeyboardArrowDown, Cy.Cyan, 44.dp, onClose)
+                IconBtn(Icons.Default.KeyboardArrowDown, Cy.Text, 44.dp, onClick = onClose)
                 Spacer(Modifier.weight(1f))
-                NeonText("NOW PLAYING", Cy.Cyan, 12.sp, letterSpacing = 3.sp)
+                NeonText("JETZT LÄUFT", accent, 11.sp, letterSpacing = 3.sp)
                 Spacer(Modifier.weight(1f))
-                IconBtn(Icons.Default.PlaylistAdd, Cy.Cyan, 44.dp) { onAdd(t) }
-                IconBtn(Icons.Default.QueueMusic, Cy.Cyan, 44.dp, onQueue)
+                IconBtn(Icons.Default.MoreHoriz, Cy.Text, 44.dp) { sheet = true }
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val s = minOf(maxWidth, maxHeight, 340.dp)
+                Box(Modifier.size(s).background(accent.copy(alpha = 0.10f), CutCard))
+                ArtImage(t, s - 12.dp, accent = accent, corner = 10.dp)
             }
             Spacer(Modifier.height(10.dp))
-            BoxWithArt(t)
-            Spacer(Modifier.height(16.dp))
-            NeonText(t.title, Cy.Text, 20.sp, glow = true, modifier = Modifier.fillMaxWidth())
-            Text(t.artist, maxLines = 1, style = TextStyle(color = Cy.Cyan, fontFamily = Mono, fontSize = 15.sp), modifier = Modifier.fillMaxWidth())
-            if (t.album.isNotBlank()) Text(t.album, maxLines = 1, style = TextStyle(color = Cy.Dim, fontFamily = Mono, fontSize = 13.sp), modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Cy.Text, fontFamily = Orbitron, fontWeight = FontWeight.Bold, fontSize = 19.sp))
+                    Text(t.artist + if (t.album.isNotBlank()) " · ${t.album}" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = accent, fontFamily = Mono, fontSize = 15.sp))
+                }
+                val fav = t.uri in vm.favorites
+                IconBtn(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) Cy.Orange else Cy.Dim, 44.dp) { vm.toggleFavorite(t.uri) }
+            }
             Spacer(Modifier.height(10.dp))
-            SpectrumBars(vm.isPlaying, Modifier.fillMaxWidth().height(48.dp))
-            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(72.dp).clickable { vizStyle = (vizStyle + 1) % 2 }) {
+                SpectrumView(vm.isPlaying, vizStyle, accent, Modifier.fillMaxSize())
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.GraphicEq, null, tint = Cy.Dim, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "SPEKTRUM ${SpectrumEngine.sourceName} · 48 Bänder · Tippen = Stil",
+                    style = TextStyle(color = Cy.Dim, fontFamily = Mono, fontSize = 10.sp)
+                )
+                Spacer(Modifier.weight(1f))
+                if (!SpectrumEngine.micGranted) Text(
+                    "LIVE aktivieren", Modifier.clickable(onClick = requestMic),
+                    style = TextStyle(color = Cy.Green, fontFamily = Mono, fontSize = 11.sp)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
 
             var drag by remember { mutableStateOf<Float?>(null) }
             val dur = vm.durationMs.coerceAtLeast(1L).toFloat()
@@ -226,45 +281,29 @@ private fun NowPlayingScreen(vm: PlayerViewModel, onClose: () -> Unit, onAdd: (T
                 pos, { drag = it },
                 onValueChangeFinished = { drag?.let { vm.seekTo(it.toLong()) }; drag = null },
                 valueRange = 0f..dur,
-                colors = SliderDefaults.colors(thumbColor = Cy.Green, activeTrackColor = Cy.Green, inactiveTrackColor = Cy.Panel2)
+                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = Cy.Panel2)
             )
             Row(Modifier.fillMaxWidth()) {
-                Text(formatTime(pos.toLong()), style = TextStyle(color = Cy.Green, fontFamily = Mono, fontSize = 13.sp))
+                Text(formatTime(pos.toLong()), style = TextStyle(color = accent, fontFamily = Mono, fontSize = 13.sp))
                 Spacer(Modifier.weight(1f))
                 Text(formatTime(vm.durationMs), style = TextStyle(color = Cy.Dim, fontFamily = Mono, fontSize = 13.sp))
             }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(Icons.Default.Shuffle, if (vm.shuffle) Cy.Magenta else Cy.Dim, 44.dp) { vm.toggleShuffle() }
-                IconBtn(Icons.Default.SkipPrevious, Cy.Cyan, 52.dp) { vm.previous() }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(Icons.Default.Shuffle, if (vm.shuffle) Cy.Magenta else Cy.Dim, 48.dp) { vm.toggleShuffle() }
+                IconBtn(Icons.Default.SkipPrevious, Cy.Text, 56.dp) { vm.previous() }
                 Box(
-                    Modifier.size(72.dp).background(Cy.Green.copy(alpha = 0.15f), androidx.compose.foundation.shape.CircleShape)
-                        .clickable { vm.togglePlay() },
+                    Modifier.size(72.dp).background(accent, CircleShape).clickable { vm.togglePlay() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Cy.Green, modifier = Modifier.size(44.dp))
+                    Icon(if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Cy.Bg, modifier = Modifier.size(42.dp))
                 }
-                IconBtn(Icons.Default.SkipNext, Cy.Cyan, 52.dp) { vm.next() }
+                IconBtn(Icons.Default.SkipNext, Cy.Text, 56.dp) { vm.next() }
                 IconBtn(
                     if (vm.repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                    if (vm.repeat == Player.REPEAT_MODE_OFF) Cy.Dim else Cy.Orange, 44.dp
+                    if (vm.repeat == Player.REPEAT_MODE_OFF) Cy.Dim else Cy.Orange, 48.dp
                 ) { vm.cycleRepeat() }
             }
-            Spacer(Modifier.height(10.dp))
-            val fav = t.uri in vm.favorites
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.toggleFavorite(t.uri) }.padding(8.dp)) {
-                Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, null, tint = if (fav) Cy.Orange else Cy.Dim)
-                Spacer(Modifier.width(6.dp))
-                NeonText(if (fav) "FAVORIT" else "ALS FAVORIT", if (fav) Cy.Orange else Cy.Dim, 11.sp, Mono, glow = false)
-            }
         }
-    }
-}
-
-@Composable
-private fun BoxWithArt(t: Track) {
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val s = minOf(maxWidth, 300.dp)
-        ArtImage(t, s, accent = Cy.Cyan)
     }
 }
