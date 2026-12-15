@@ -384,7 +384,7 @@ fun QueueScreen(vm: PlayerViewModel) {
 // ---------------------------------------------------------------- settings
 
 @Composable
-fun SettingsScreen(vm: PlayerViewModel, requestMic: () -> Unit) {
+fun SettingsScreen(vm: PlayerViewModel) {
     Column(Modifier.fillMaxSize()) {
         TitleRow("SYSTEM")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -392,17 +392,11 @@ fun SettingsScreen(vm: PlayerViewModel, requestMic: () -> Unit) {
             DkCard(Modifier.fillMaxWidth(), Dk.Cyan) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Heading("SPEKTRUM-ANALYSE", Dk.Cyan, 14.sp)
-                    val live = SpectrumEngine.sourceName == "LIVE"
-                    DkChip(if (live) "LIVE" else "PCM", true, if (live) Dk.Green else accent)
                     DkText(
-                        if (live) "Messung direkt am Audio-Ausgang. FFT, 48 Bänder, 40 Hz – 16 kHz."
-                        else "FFT über den dekodierten Audiostrom, 48 Bänder, 40 Hz – 16 kHz. Ca. 170 ms Vorlauf ausgeglichen.",
-                        Dk.Text, 13.sp, maxLines = 4
+                        "FFT direkt aus dem dekodierten Audiostrom, 48 Bänder von 40 Hz bis 16 kHz. Zeitlich an die Wiedergabe-Position des Players gekoppelt – keine Berechtigung nötig.",
+                        Dk.Text, 13.sp, maxLines = 5
                     )
-                    if (!SpectrumEngine.micGranted) {
-                        DkText("LIVE-Modus: Android verlangt dafür die Mikrofon-Berechtigung. Es wird nichts aufgenommen.", Dk.Dim, 12.sp, maxLines = 4)
-                        DkButton("LIVE AKTIVIEREN", kind = Kind.Ok, onClick = requestMic)
-                    }
+                    DkText("Hinweis: Equalizer und Bass-Boost wirken erst nach der Analyse und sind im Spektrum nicht sichtbar.", Dk.Dim, 12.sp, maxLines = 4)
                 }
             }
             DkCard(Modifier.fillMaxWidth(), accent) {

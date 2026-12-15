@@ -2,17 +2,11 @@
 
 package com.cyberplayer.audio
 
-import android.content.Context
-import android.content.pm.PackageManager
-import android.media.audiofx.Visualizer
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
 import androidx.media3.common.C
-import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -25,124 +19,144 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** Taps decoded PCM on its way to the speaker (pass-through) into a ring buffer. */
-class PcmTapProcessor : BaseAudioProcessor() {
-    private var channels = 2
-
-    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        val enc = inputAudioFormat.encoding
-        if (enc != C.ENCODING_PCM_16BIT && enc != C.ENCODING_PCM_FLOAT) return AudioProcessor.AudioFormat.NOT_SET
-        channels = inputAudioFormat.channelCount.coerceAtLeast(1)
-        PcmTap.sampleRate = inputAudioFormat.sampleRate
-        PcmTap.float = enc == C.ENCODING_PCM_FLOAT
-        return inputAudioFormat
-    }
-
-    override fun queueInput(inputBuffer: ByteBuffer) {
-        val size = inputBuffer.remaining()
-        if (size == 0) return
-        val dup = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
-        val bytesPer = if (PcmTap.float) 4 else 2
-        val frames = size / (bytesPer * channels)
-        var pos = dup.position()
-        for (f in 0 until frames) {
-            var sum = 0f
-            for (c in 0 until channels) {
-                sum += if (PcmTap.float) dup.getFloat(pos) else dup.getShort(pos) / 32768f
-                pos += bytesPer
-            }
-            PcmTap.push(sum / channels)
-        }
-        replaceOutputBuffer(size).put(inputBuffer).flip()
-    }
-
-    override fun onFlush() { PcmTap.clear() }
-}
-
-object PcmTap {
-    const val RING = 1 shl 15
-    val ring = FloatArray(RING)
-    @Volatile var writeIdx = 0L
-    @Volatile var sampleRate = 44100
-    @Volatile var float = false
-
-    fun push(v: Float) {
-        val w = writeIdx
-        ring[(w and (RING - 1).toLong()).toInt()] = v
-        writeIdx = w + 1
-    }
-
-    fun clear() { java.util.Arrays.fill(ring, 0f) }
-}
-
 /**
- * Real-time spectrum. Primary source: android.media.audiofx.Visualizer (taps the real output mix,
- * needs RECORD_AUDIO). Fallback: FFT over the decoded PCM stream with a latency offset.
+ * Wraps the real audio sink and copies the decoded PCM (mono mix) into [PcmTap] together with its
+ * media timestamps. The sink's own playback position tells the visualizer which audio is being
+ * heard right now, so the display is in sync without any extra permission.
  */
+class TapAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+    private var enc = C.ENCODING_INVALID
+    private var channels = 2
+    private var bytesPerSample = 0
+    private var curStart = 0
+    private var curEnd = -1
+    private var curPts = Long.MIN_VALUE
+
+    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        enc = inputFormat.pcmEncoding
+        channels = max(1, inputFormat.channelCount)
+        bytesPerSample = when (enc) {
+            C.ENCODING_PCM_16BIT -> 2
+            C.ENCODING_PCM_24BIT -> 3
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
+            else -> 0
+        }
+        PcmTap.reset(inputFormat.sampleRate)
+        curEnd = -1; curPts = Long.MIN_VALUE
+        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+    }
+
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        val p0 = buffer.position()
+        if (presentationTimeUs != curPts || p0 != curEnd) { curStart = p0; curPts = presentationTimeUs }
+        val dup = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+        val result = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        val end = buffer.position()
+        curEnd = end
+        if (bytesPerSample > 0 && end > p0) {
+            val frameBytes = bytesPerSample * channels
+            val frames = (end - p0) / frameBytes
+            if (frames > 0) {
+                val out = FloatArray(frames)
+                for (f in 0 until frames) {
+                    var sum = 0f
+                    val base = p0 + f * frameBytes
+                    for (c in 0 until channels) {
+                        val pos = base + c * bytesPerSample
+                        sum += when (enc) {
+                            C.ENCODING_PCM_16BIT -> dup.getShort(pos) / 32768f
+                            C.ENCODING_PCM_24BIT -> {
+                                val v = (dup.get(pos).toInt() and 0xFF) or ((dup.get(pos + 1).toInt() and 0xFF) shl 8) or (dup.get(pos + 2).toInt() shl 16)
+                                v / 8388608f
+                            }
+                            C.ENCODING_PCM_32BIT -> dup.getInt(pos) / 2147483648f
+                            else -> dup.getFloat(pos)
+                        }
+                    }
+                    out[f] = sum / channels
+                }
+                val offsetFrames = (p0 - curStart) / frameBytes
+                PcmTap.push(curPts + offsetFrames * 1_000_000L / PcmTap.sampleRate, out)
+            }
+        }
+        val pos = getCurrentPositionUs(false)
+        if (pos != AudioSink.CURRENT_POSITION_NOT_SET) PcmTap.markPosition(pos)
+        return result
+    }
+
+    override fun flush() { PcmTap.clear(); super.flush() }
+    override fun reset() { PcmTap.clear(); super.reset() }
+}
+
+/** Ring buffer of recent mono samples with media timestamps; written by the player thread. */
+object PcmTap {
+    const val RING = 1 shl 17
+    private const val MAXC = 1024
+    private val lock = Any()
+    private val ring = FloatArray(RING)
+    private var writeIdx = 0L
+    @Volatile var sampleRate = 44100
+        private set
+    private val cIdx = LongArray(MAXC)
+    private val cPts = LongArray(MAXC)
+    private var cHead = 0
+    private var cCount = 0
+    private var posUs = Long.MIN_VALUE
+    private var posWallNs = 0L
+
+    fun reset(rate: Int) { synchronized(lock) { sampleRate = rate }; clear() }
+
+    fun clear() = synchronized(lock) {
+        writeIdx = 0; cHead = 0; cCount = 0; posUs = Long.MIN_VALUE
+        java.util.Arrays.fill(ring, 0f)
+    }
+
+    fun push(ptsUs: Long, samples: FloatArray) = synchronized(lock) {
+        val slot = (cHead + cCount) % MAXC
+        if (cCount == MAXC) cHead = (cHead + 1) % MAXC else cCount++
+        cIdx[slot] = writeIdx
+        cPts[slot] = ptsUs
+        for (i in samples.indices) ring[((writeIdx + i) and (RING - 1).toLong()).toInt()] = samples[i]
+        writeIdx += samples.size
+    }
+
+    fun markPosition(us: Long) = synchronized(lock) { posUs = us; posWallNs = System.nanoTime() }
+
+    /** Copies [n] samples centred just ahead of "what is audible now". False if nothing is available. */
+    fun window(out: FloatArray, n: Int, extrapolate: Boolean): Boolean = synchronized(lock) {
+        if (posUs == Long.MIN_VALUE || cCount == 0) return false
+        val ahead = if (extrapolate) min(250_000L, (System.nanoTime() - posWallNs) / 1000) else 0L
+        val target = posUs + ahead
+        var found = -1
+        for (k in cCount - 1 downTo 0) {
+            val c = (cHead + k) % MAXC
+            if (cPts[c] <= target) { found = c; break }
+        }
+        if (found < 0) return false
+        val idx = (cIdx[found] + (target - cPts[found]) * sampleRate / 1_000_000L).coerceAtMost(writeIdx)
+        val end = min(writeIdx, idx + n / 4)
+        val start = end - n
+        if (start < 0 || start < writeIdx - RING) return false
+        for (i in 0 until n) out[i] = ring[((start + i) and (RING - 1).toLong()).toInt()]
+        true
+    }
+}
+
+/** Real-time spectrum from the PCM tap: 2048-point FFT, 48 log-spaced bands, 40 Hz – 16 kHz. */
 object SpectrumEngine {
     const val BANDS = 48
     private const val N = 2048
-    private const val PCM_DELAY_MS = 170
 
     /** Normalised (0..1) band levels for the UI. */
     val levels = FloatArray(BANDS)
-    var sourceName by mutableStateOf("PCM")
-        private set
-    var micGranted by mutableStateOf(false)
-        private set
-
-    private var viz: Visualizer? = null
-    private var sessionId = 0
 
     private val window = FloatArray(N) { (0.5 - 0.5 * cos(2 * PI * it / (N - 1))).toFloat() }
+    private val buf = FloatArray(N)
     private val re = FloatArray(N)
     private val im = FloatArray(N)
     private val cosT = FloatArray(N / 2) { cos(-2 * PI * it / N).toFloat() }
     private val sinT = FloatArray(N / 2) { sin(-2 * PI * it / N).toFloat() }
     private val edges = DoubleArray(BANDS + 1) { 40.0 * (16000.0 / 40.0).pow(it.toDouble() / BANDS) }
-
-    fun attach(ctx: Context, id: Int) {
-        sessionId = id
-        refreshPermission(ctx)
-        start()
-    }
-
-    fun refreshPermission(ctx: Context) {
-        val ok = ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val changed = ok != micGranted
-        micGranted = ok
-        if (changed) start()
-    }
-
-    private fun start() {
-        stopViz()
-        if (!micGranted || sessionId == 0) { sourceName = "PCM"; return }
-        try {
-            val v = Visualizer(sessionId)
-            v.enabled = false
-            v.captureSize = Visualizer.getCaptureSizeRange()[1]
-            val rate = Visualizer.getMaxCaptureRate()
-            v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                override fun onWaveFormDataCapture(vis: Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
-                override fun onFftDataCapture(vis: Visualizer?, fft: ByteArray?, samplingRate: Int) {
-                    if (fft != null) fromVisualizer(fft, samplingRate / 1000.0)
-                }
-            }, rate, false, true)
-            v.enabled = true
-            viz = v
-            sourceName = "LIVE"
-        } catch (t: Throwable) {
-            viz = null
-            sourceName = "PCM"
-        }
-    }
-
-    private fun stopViz() {
-        try { viz?.enabled = false; viz?.release() } catch (_: Throwable) {}
-        viz = null
-    }
-
-    fun release() { stopViz(); sessionId = 0 }
 
     private fun toLevel(amp: Double, hz: Double): Float {
         // amp: linear 0..1 relative to full scale; +3 dB/octave tilt above 500 Hz for readability
@@ -151,34 +165,15 @@ object SpectrumEngine {
         return ((db + 72) / 66).coerceIn(0.0, 1.0).toFloat()
     }
 
-    private fun fromVisualizer(fft: ByteArray, sr: Double) {
-        val bins = fft.size / 2
-        val binHz = sr / 2 / bins
-        for (b in 0 until BANDS) {
-            val k0 = (edges[b] / binHz).toInt().coerceIn(1, bins - 1)
-            val k1 = max(k0, (edges[b + 1] / binHz).toInt()).coerceIn(1, bins - 1)
-            var m = 0.0
-            for (k in k0..k1) m = max(m, hypot(fft[2 * k].toDouble(), fft[2 * k + 1].toDouble()))
-            levels[b] = toLevel(m / 128.0, (edges[b] + edges[b + 1]) / 2)
-        }
-    }
-
     /** Called once per UI frame. */
     fun tick(playing: Boolean) {
-        if (viz != null) {
-            if (!playing) for (i in 0 until BANDS) levels[i] *= 0.8f
+        if (!playing || !PcmTap.window(buf, N, extrapolate = true)) {
+            for (i in 0 until BANDS) levels[i] *= 0.8f
             return
         }
-        if (!playing) { for (i in 0 until BANDS) levels[i] *= 0.8f; return }
-        val sr = PcmTap.sampleRate
-        val end = PcmTap.writeIdx - (sr * PCM_DELAY_MS / 1000)
-        if (end < N) return
-        val mask = (PcmTap.RING - 1).toLong()
-        for (i in 0 until N) {
-            re[i] = PcmTap.ring[((end - N + i) and mask).toInt()] * window[i]
-            im[i] = 0f
-        }
+        for (i in 0 until N) { re[i] = buf[i] * window[i]; im[i] = 0f }
         fft()
+        val sr = PcmTap.sampleRate
         val binHz = sr.toDouble() / N
         val maxHz = sr / 2.0 - 1
         for (b in 0 until BANDS) {

@@ -4,20 +4,26 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
-import kotlin.math.pow
 import kotlin.math.sin
 
 class SpectrumEngineTest {
-    private fun bandOf(hz: Double): Int {
-        val ratio = (16000.0 / 40.0)
-        return (kotlin.math.ln(hz / 40.0) / kotlin.math.ln(ratio) * SpectrumEngine.BANDS).toInt()
-    }
+    private fun bandOf(hz: Double): Int =
+        (kotlin.math.ln(hz / 40.0) / kotlin.math.ln(16000.0 / 40.0) * SpectrumEngine.BANDS).toInt()
 
-    private fun feed(freq: Double, amp: Double) {
-        PcmTap.sampleRate = 44100
-        PcmTap.clear()
-        PcmTap.writeIdx = 0
-        for (i in 0 until 44100) PcmTap.push((amp * sin(2 * PI * freq * i / 44100)).toFloat())
+    /** Feed 2 s of a sine in 1024-sample chunks with timestamps; the player "hears" t = 1.0 s. */
+    private fun feed(freq: Double, amp: Double, switchAtUs: Long = -1L, freq2: Double = 0.0) {
+        PcmTap.reset(44100)
+        var n = 0
+        while (n < 88200) {
+            val chunk = FloatArray(1024) { i ->
+                val t = (n + i) / 44100.0
+                val f = if (switchAtUs >= 0 && t * 1e6 >= switchAtUs) freq2 else freq
+                (amp * sin(2 * PI * f * (n + i) / 44100)).toFloat()
+            }
+            PcmTap.push(n * 1_000_000L / 44100, chunk)
+            n += 1024
+        }
+        PcmTap.markPosition(1_000_000L)
         java.util.Arrays.fill(SpectrumEngine.levels, 0f)
         SpectrumEngine.tick(true)
     }
@@ -27,7 +33,6 @@ class SpectrumEngineTest {
             feed(f, 0.5)
             val lv = SpectrumEngine.levels
             val peak = lv.indices.maxByOrNull { lv[it] }!!
-            println("f=$f expectedBand=${bandOf(f)} peakBand=$peak level=${lv[peak]}")
             assertTrue("f=$f expected ${bandOf(f)} got $peak", kotlin.math.abs(peak - bandOf(f)) <= 1)
         }
     }
@@ -37,5 +42,14 @@ class SpectrumEngineTest {
         feed(1000.0, 0.8); val loud = SpectrumEngine.levels.max()
         assertTrue("quiet=$quiet loud=$loud", loud > quiet + 0.1f)
         feed(1000.0, 0.0); assertEquals(0f, SpectrumEngine.levels.max(), 0.001f)
+    }
+
+    /** The display follows the *playback position*, not the newest buffered audio. */
+    @Test fun followsPlaybackPosition_notBufferedAudio() {
+        // 440 Hz until 1.5 s, then 5 kHz. Player is at 1.0 s -> must show 440 Hz even though 5 kHz is already buffered.
+        feed(440.0, 0.5, switchAtUs = 1_500_000L, freq2 = 5000.0)
+        val lv = SpectrumEngine.levels
+        val peak = lv.indices.maxByOrNull { lv[it] }!!
+        assertTrue("expected ${bandOf(440.0)} got $peak", kotlin.math.abs(peak - bandOf(440.0)) <= 1)
     }
 }

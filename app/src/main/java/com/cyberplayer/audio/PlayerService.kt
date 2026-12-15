@@ -29,11 +29,12 @@ class PlayerService : MediaSessionService() {
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .setAudioProcessors(arrayOf(PcmTapProcessor()))
-                .build()
+            ): AudioSink = TapAudioSink(
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+            )
         }
         val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
@@ -48,11 +49,9 @@ class PlayerService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 EqController.attach(applicationContext, audioSessionId)
-                SpectrumEngine.attach(applicationContext, audioSessionId)
             }
         })
         EqController.attach(applicationContext, player.audioSessionId)
-        SpectrumEngine.attach(applicationContext, player.audioSessionId)
         val open = android.content.Intent(this, MainActivity::class.java).apply {
             action = MainActivity.ACTION_OPEN_PLAYER
             flags = android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -77,7 +76,6 @@ class PlayerService : MediaSessionService() {
         }
         session = null
         EqController.release()
-        SpectrumEngine.release()
         super.onDestroy()
     }
 }

@@ -79,14 +79,7 @@ fun MainScreen(vm: PlayerViewModel) {
         }.toTypedArray()
         permLauncher.launch(perms)
     }
-    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        SpectrumEngine.refreshPermission(ctx.applicationContext)
-    }
-    val requestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-    LaunchedEffect(Unit) {
-        SpectrumEngine.refreshPermission(ctx.applicationContext)
-        requestPerm()
-    }
+    LaunchedEffect(Unit) { requestPerm() }
 
     val msg = vm.message
     LaunchedEffect(msg) { if (msg != null) { delay(2600); if (vm.message == msg) vm.message = null } }
@@ -109,7 +102,7 @@ fun MainScreen(vm: PlayerViewModel) {
                     Tab.LIB -> LibraryScreen(vm, { addTarget = it }, requestPerm)
                     Tab.PL -> PlaylistsScreen(vm) { addTarget = it }
                     Tab.Q -> QueueScreen(vm)
-                    Tab.SYS -> SettingsScreen(vm, requestMic)
+                    Tab.SYS -> SettingsScreen(vm)
                 }
                 if (msg != null) DkToast(msg, Modifier.align(Alignment.BottomStart).padding(12.dp))
             }
@@ -118,7 +111,7 @@ fun MainScreen(vm: PlayerViewModel) {
         }
         AnimatedVisibility(showNow && vm.current != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             BackHandler { showNow = false }
-            NowPlayingScreen(vm, onClose = { showNow = false }, onAdd = { addTarget = it }, onQueue = { showNow = false; tab = Tab.Q }, requestMic = requestMic)
+            NowPlayingScreen(vm, onClose = { showNow = false }, onAdd = { addTarget = it }, onQueue = { showNow = false; tab = Tab.Q })
         }
     }
 }

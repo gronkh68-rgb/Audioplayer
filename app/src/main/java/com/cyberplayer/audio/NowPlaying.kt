@@ -73,7 +73,7 @@ private fun Transport(vm: PlayerViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NowPlayingScreen(vm: PlayerViewModel, onClose: () -> Unit, onAdd: (Track) -> Unit, onQueue: () -> Unit, requestMic: () -> Unit) {
+fun NowPlayingScreen(vm: PlayerViewModel, onClose: () -> Unit, onAdd: (Track) -> Unit, onQueue: () -> Unit) {
     val t = vm.current ?: return
     val ctx = LocalContext.current.applicationContext
     val view = LocalView.current
@@ -174,8 +174,7 @@ fun NowPlayingScreen(vm: PlayerViewModel, onClose: () -> Unit, onAdd: (Track) ->
                         if (hasArt == true) DkChip("VISUALIZER", vizForArt, Dk.Cyan) { vizForArt = !vizForArt; Prefs.setVizForArt(ctx, vizForArt) }
                         if (vizOn) DkChip(VIZ_STYLES[vizStyle], false, Dk.Cyan, cycle)
                         Spacer(Modifier.weight(1f))
-                        DkText("SPEKTRUM ${SpectrumEngine.sourceName}", Dk.Dim, 9.sp, tracking = 1.sp)
-                        if (!SpectrumEngine.micGranted) DkText("LIVE", Dk.Green, 11.sp, tracking = 1.sp, modifier = Modifier.clickable(onClick = requestMic).padding(4.dp))
+                        DkText("SPEKTRUM · 48 BÄNDER", Dk.Dim, 9.sp, tracking = 1.sp)
                     }
                     SeekSection(vm)
                     Spacer(Modifier.height(6.dp))
