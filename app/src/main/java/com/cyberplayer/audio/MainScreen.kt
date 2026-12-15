@@ -92,6 +92,12 @@ fun MainScreen(vm: PlayerViewModel) {
     LaunchedEffect(msg) { if (msg != null) { delay(2600); if (vm.message == msg) vm.message = null } }
     addTarget?.let { AddToPlaylistDialog(vm, it) { addTarget = null } }
 
+    LaunchedEffect(vm.pendingOpen, vm.current) {
+        if (vm.pendingOpen && vm.current != null) { showNow = true; vm.pendingOpen = false }
+    }
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    LaunchedEffect(landscape, vm.current != null) { if (landscape && vm.current != null) showNow = true }
+
     val alarm = vm.permissionChecked && !vm.hasAudioPermission && vm.allTracks.isEmpty()
 
     DkPage {
@@ -189,92 +195,6 @@ private fun MiniPlayer(vm: PlayerViewModel, onOpen: () -> Unit) {
                 GlyphButton(Glyph.Next, Dk.Text, 44.dp) { vm.next() }
             }
             SegBar(progress, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), segments = 36, color = if (vm.isPlaying) Dk.Green else accent)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NowPlayingScreen(vm: PlayerViewModel, onClose: () -> Unit, onAdd: (Track) -> Unit, onQueue: () -> Unit, requestMic: () -> Unit) {
-    val t = vm.current ?: return
-    val acc = accent
-    var vizStyle by rememberSaveable { mutableStateOf(0) }
-    var sheet by remember { mutableStateOf(false) }
-
-    if (sheet) {
-        ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = Dk.Panel, shape = androidx.compose.ui.graphics.RectangleShape) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ColTitle("TEMPO")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s -> DkChip("${s}x", vm.speed == s, Dk.Green) { vm.changeSpeed(s) } }
-                }
-                ColTitle("SLEEP-TIMER (MIN)")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0, 15, 30, 45, 60).forEach { m -> DkChip(if (m == 0) "AUS" else "$m", false, Dk.Violet) { vm.setSleepTimer(m) } }
-                }
-                DkText(if (vm.sleepRemainingMs > 0) "Stoppt in ${formatTime(vm.sleepRemainingMs)}" else "Timer inaktiv", if (vm.sleepRemainingMs > 0) Dk.Violet else Dk.Dim, 13.sp)
-                ColTitle("AKTIONEN")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DkButton("ZU PLAYLIST") { sheet = false; onAdd(t) }
-                    DkButton("QUEUE ÖFFNEN") { sheet = false; onQueue() }
-                }
-            }
-        }
-    }
-
-    DkPage(Modifier.background(Dk.Bg)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                DkButton("ZURÜCK", onClick = onClose)
-                Spacer(Modifier.weight(1f))
-                DkText("// JETZT LÄUFT", Dk.Cyan, 11.sp, tracking = 2.4.sp)
-                Spacer(Modifier.weight(1f))
-                DkButton("OPTIONEN") { sheet = true }
-            }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val s = minOf(maxWidth, maxHeight, 340.dp)
-                Box(Modifier.size(s).background(Dk.Cyan.copy(alpha = 0.07f), CutArt).border(1.dp, Dk.Cyan.copy(alpha = 0.25f), CutArt))
-                ArtImage(t, s - 14.dp, edge = Dk.Cyan)
-            }
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth()) {
-                Heading(t.title, Dk.Text, 21.sp, Modifier.fillMaxWidth())
-                DkText(t.artist + if (t.album.isNotBlank()) " · ${t.album}" else "", Dk.Cyan, 15.sp, modifier = Modifier.fillMaxWidth())
-            }
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().height(72.dp).clickable { vizStyle = (vizStyle + 1) % 2 }) { SpectrumView(vm.isPlaying, vizStyle, Modifier.fillMaxSize()) }
-            Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                DkText("SPEKTRUM · ${SpectrumEngine.sourceName} · 48 BÄNDER · TIPPEN = STIL", Dk.Dim, 9.sp, tracking = 1.sp)
-                Spacer(Modifier.weight(1f))
-                if (!SpectrumEngine.micGranted) DkText("LIVE AKTIVIEREN", Dk.Green, 10.sp, tracking = 1.sp, modifier = Modifier.clickable(onClick = requestMic).padding(4.dp))
-            }
-
-            var drag by remember { mutableStateOf<Float?>(null) }
-            val dur = vm.durationMs.coerceAtLeast(1L)
-            val frac = drag ?: (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f)
-            SegSeek(frac, { drag = it }, { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null }, Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DkText(formatTime((frac * dur).toLong()), acc, 16.sp, Orbitron, FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                DkText(formatTime(vm.durationMs), Dk.Dim, 14.sp, Orbitron)
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                DkChip("SHUFFLE", vm.shuffle, Dk.Violet) { vm.toggleShuffle() }
-                GlyphButton(Glyph.Prev, Dk.Text, 56.dp) { vm.previous() }
-                Box(
-                    Modifier.size(width = 76.dp, height = 56.dp).background(acc, CutButton).clickable { vm.togglePlay() },
-                    contentAlignment = Alignment.Center
-                ) { GlyphButton(if (vm.isPlaying) Glyph.Pause else Glyph.Play, Dk.OnAccent, 56.dp) { vm.togglePlay() } }
-                GlyphButton(Glyph.Next, Dk.Text, 56.dp) { vm.next() }
-                DkChip(
-                    when (vm.repeat) { Player.REPEAT_MODE_ONE -> "REPEAT 1"; Player.REPEAT_MODE_ALL -> "REPEAT ALL"; else -> "REPEAT" },
-                    vm.repeat != Player.REPEAT_MODE_OFF, acc
-                ) { vm.cycleRepeat() }
-            }
-            Spacer(Modifier.height(10.dp))
-            val fav = t.uri in vm.favorites
-            Row(Modifier.padding(bottom = 12.dp)) { DkChip(if (fav) "★ FAVORIT" else "FAVORIT", fav, acc) { vm.toggleFavorite(t.uri) } }
         }
     }
 }

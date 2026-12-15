@@ -53,6 +53,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var queue by mutableStateOf<List<Track>>(emptyList()); private set
     var currentIndex by mutableStateOf(-1); private set
 
+    var pendingOpen by mutableStateOf(false)
+    fun requestOpenPlayer() {
+        pendingOpen = true
+        viewModelScope.launch { delay(4000); pendingOpen = false }
+    }
+    private var restoring = true
+    private var lastSig = 0
+
     var sleepRemainingMs by mutableStateOf(0L); private set
     private var sleepJob: Job? = null
 
@@ -86,11 +94,38 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 c.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) = sync()
                 })
-                sync()
+                restoreQueue(c)
             } catch (e: Exception) {
                 message = "Player-Dienst nicht erreichbar"
             }
         }, ContextCompat.getMainExecutor(ctx))
+    }
+
+    /** Re-load the last queue (paused) after the app/service was killed. */
+    private fun restoreQueue(c: MediaController) {
+        if (c.mediaItemCount > 0) { restoring = false; sync(); return }
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { storage.loadQueue() }
+            if (saved != null && c.mediaItemCount == 0) {
+                c.shuffleModeEnabled = saved.shuffle
+                c.repeatMode = saved.repeat
+                c.setMediaItems(saved.tracks.map { it.toMediaItem() }, saved.index.coerceIn(saved.tracks.indices), saved.positionMs)
+                c.prepare()
+            }
+            restoring = false
+            sync()
+        }
+    }
+
+    private fun persistQueue(force: Boolean) {
+        val c = controller ?: return
+        if (restoring) return
+        val sig = queue.hashCode() * 31 + currentIndex
+        if (!force && sig == lastSig) return
+        lastSig = sig
+        val items = queue; val idx = currentIndex; val pos = c.currentPosition.coerceAtLeast(0)
+        val sh = shuffle; val rp = repeat
+        viewModelScope.launch(Dispatchers.IO) { storage.saveQueue(items, idx, pos, sh, rp) }
     }
 
     private fun sync() {
@@ -103,8 +138,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         repeat = c.repeatMode
         speed = c.playbackParameters.speed
         currentIndex = c.currentMediaItemIndex
+        val wasPlaying = wasPlayingFlag
         queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toTrack() }
+        wasPlayingFlag = isPlaying
+        persistQueue(force = wasPlaying && !isPlaying)
     }
+    private var wasPlayingFlag = false
 
     // ---------- library ----------
     fun scan() {
@@ -292,6 +331,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        persistQueue(force = true)
         controller?.release()
         super.onCleared()
     }

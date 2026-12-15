@@ -47,6 +47,7 @@ fun Track.toMediaItem(): MediaItem {
                 .setTitle(title)
                 .setArtist(artist)
                 .setAlbumTitle(album)
+                .setArtworkUri(if (albumId > 0) android.net.Uri.parse("content://media/external/audio/albumart/$albumId") else null)
                 .setExtras(extras)
                 .build()
         )
@@ -99,6 +100,24 @@ class Storage(private val ctx: Context) {
     fun saveImported(list: List<Track>) {
         write("imported.json", JSONArray(list.map { trackToJson(it) }).toString())
     }
+
+    fun saveQueue(tracks: List<Track>, index: Int, positionMs: Long, shuffle: Boolean, repeat: Int) {
+        val o = JSONObject().put("index", index).put("pos", positionMs).put("shuffle", shuffle).put("repeat", repeat)
+            .put("tracks", JSONArray(tracks.map { trackToJson(it) }))
+        write("queue.json", o.toString())
+    }
+
+    class SavedQueue(val tracks: List<Track>, val index: Int, val positionMs: Long, val shuffle: Boolean, val repeat: Int)
+
+    fun loadQueue(): SavedQueue? = try {
+        val f = file("queue.json")
+        if (!f.exists()) null else {
+            val o = JSONObject(f.readText())
+            val ts = o.getJSONArray("tracks")
+            val list = (0 until ts.length()).map { trackFromJson(ts.getJSONObject(it)) }
+            if (list.isEmpty()) null else SavedQueue(list, o.optInt("index"), o.optLong("pos"), o.optBoolean("shuffle"), o.optInt("repeat"))
+        }
+    } catch (e: Exception) { null }
 
     fun loadFavorites(): Set<String> {
         val arr = readArray("favorites.json") ?: return emptySet()

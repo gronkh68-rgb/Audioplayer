@@ -259,4 +259,8 @@ fun SegBar(fraction: Float, modifier: Modifier = Modifier, segments: Int = 24, c
 object Prefs {
     fun reduceMotion(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("reduce", false)
     fun setReduceMotion(ctx: Context, v: Boolean) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putBoolean("reduce", v).apply()
+    fun vizStyle(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("viz_style", 0)
+    fun setVizStyle(ctx: Context, v: Int) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putInt("viz_style", v).apply()
+    fun vizForArt(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getBoolean("viz_art", false)
+    fun setVizForArt(ctx: Context, v: Boolean) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putBoolean("viz_art", v).apply()
 }

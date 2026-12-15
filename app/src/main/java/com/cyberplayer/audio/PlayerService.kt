@@ -53,7 +53,14 @@ class PlayerService : MediaSessionService() {
         })
         EqController.attach(applicationContext, player.audioSessionId)
         SpectrumEngine.attach(applicationContext, player.audioSessionId)
-        session = MediaSession.Builder(this, player).build()
+        val open = android.content.Intent(this, MainActivity::class.java).apply {
+            action = MainActivity.ACTION_OPEN_PLAYER
+            flags = android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = android.app.PendingIntent.getActivity(
+            this, 0, open, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        session = MediaSession.Builder(this, player).setSessionActivity(pi).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
